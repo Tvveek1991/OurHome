@@ -590,7 +590,7 @@ function cal(target){let el=document.getElementById(target);let names=['Пн','�
     await refreshToken();
     const revision = Number(config.revision || 0) + 1;
     const condition = config.updateTime ? `currentDocument.updateTime=${encodeURIComponent(config.updateTime)}` : 'currentDocument.exists=false';
-    const response = await fetch(`${documentUrl()}?${condition}`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ fields: { payload: { stringValue: JSON.stringify(state) }, revision: { integerValue: String(revision) } } }) });
+    const response = await fetch(`${documentUrl()}?updateMask.fieldPaths=payload&updateMask.fieldPaths=revision&${condition}`, { method: 'PATCH', headers: authHeaders(), body: JSON.stringify({ fields: { payload: { stringValue: JSON.stringify(state) }, revision: { integerValue: String(revision) } } }) });
     const payload = await response.json();
     if (!response.ok) {
       const error = apiError(payload, 'Не удалось сохранить общие данные.');
@@ -603,11 +603,12 @@ function cal(target){let el=document.getElementById(target);let names=['Пн','�
   }
   function setStatus(text, kind = '') { const status = document.getElementById('firebaseStatus'); if (status) { status.textContent = text; status.className = `sync-status ${kind}`; } }
   function renderSettings() {
+    window.dispatchEvent(new Event('home-firebase-session'));
     const card = document.getElementById('firebaseSettings');
     if (!card) return;
     const signedIn = Boolean(config.session?.email);
     card.innerHTML = signedIn
-      ? `<div class="sync-title"><div><b>Облачная синхронизация</b><small>Общие данные хранятся в Firebase и доступны с любого подключённого компьютера.</small></div><span id="firebaseStatus" class="sync-status">Подключение…</span></div><div class="firebase-user"><span class="person">☁</span><span>${escapeHtml(config.session.email)}</span><button class="cancel" id="firebaseSignOut">Выйти</button></div><p class="sync-note">Изменения сохраняются автоматически. Интернет нужен только для обмена между устройствами.</p>`
+      ? `<div class="sync-title"><div><b>Облачная синхронизация</b><small>Общие данные хранятся в Firebase и доступны с любого подключённого компьютера.</small></div><span id="firebaseStatus" class="sync-status">Подключение…</span></div><div class="firebase-user"><span class="person">☁</span><span>${escapeHtml(config.session.email)}</span><button class="cancel" id="firebaseSignOut">Выйти</button></div><p class="sync-note">Дела сохраняются автоматически. Меню на неделю — кнопкой «Сохранить в Firebase». Интернет нужен только для обмена между устройствами.</p>`
       : `<div class="sync-title"><div><b>Облачная синхронизация Firebase</b><small>Один раз укажите проект Firebase и войдите под одной из двух созданных учётных записей.</small></div><span id="firebaseStatus" class="sync-status">Не подключено</span></div><form id="firebaseForm" class="sync-form"><label>Project ID<input id="firebaseProjectId" value="${escapeHtml(config.projectId || '')}" placeholder="our-home-12345" required></label><label>Web API key<input id="firebaseApiKey" value="${escapeHtml(config.apiKey || '')}" placeholder="AIza…" required></label><label>E-mail<input id="firebaseEmail" type="email" autocomplete="username" value="${escapeHtml(config.email || '')}" required></label><label>Пароль<input id="firebasePassword" type="password" autocomplete="current-password" required></label><div class="actions"><button class="save">Войти и синхронизировать</button></div></form><details class="firebase-help"><summary>Как подготовить Firebase</summary><ol><li>Создайте проект Firebase и Cloud Firestore в production mode.</li><li>В Authentication включите «Email/Password» и создайте две учётные записи.</li><li>В Firestore Rules вставьте правило из инструкции к сборке приложения.</li><li>Скопируйте Project ID и Web API key из настроек веб-приложения Firebase.</li></ol></details>`;
     document.getElementById('firebaseForm')?.addEventListener('submit', signInFromForm);
     document.getElementById('firebaseSignOut')?.addEventListener('click', () => { config.session = null; config.revision = 0; config.updateTime = null; saveConfig(); clearInterval(pollTimer); clearTimeout(initializationTimer); ready = false; renderSettings(); });
@@ -749,6 +750,52 @@ function cal(target){let el=document.getElementById(target);let names=['Пн','�
   const membersCard = document.getElementById('membersSettings');
   if (membersCard) { const card = document.createElement('div'); card.id = 'firebaseSettings'; card.className = 'card set sync-card'; membersCard.after(card); }
   document.head.insertAdjacentHTML('beforeend', '<style>.firebase-user{display:flex;align-items:center;gap:9px}.firebase-user .cancel{margin-left:auto}.firebase-help{font-size:13px;color:var(--muted)}.firebase-help ol{margin:8px 0 0;padding-left:20px;display:grid;gap:4px}</style>');
+  // Menu occupies a separate field in the existing shared document. Field masks
+  // keep task autosaves and older payloads from writing unsaved menu drafts.
+  const menuIdentity = () => config.session ? `${config.projectId}/${config.session.userId || config.session.email}` : null;
+  async function menuRequest(identity, query = '', options = {}) {
+    if (!identity || identity !== menuIdentity()) throw new Error('Войдите в Firebase в настройках.');
+    await refreshToken();
+    if (identity !== menuIdentity()) throw new Error('Учётная запись изменилась.');
+    const response = await fetch(documentUrl() + query, { ...options, headers: authHeaders(), cache: 'no-store' });
+    if (identity !== menuIdentity()) throw new Error('Учётная запись изменилась.');
+    const payload = response.status === 404 ? null : await response.json();
+    if (!response.ok && (response.status !== 404 || options.method === 'PATCH')) {
+      const error = apiError(payload, 'Не удалось сохранить меню.');
+      error.httpStatus = response.status;
+      throw error;
+    }
+    return payload;
+  }
+  window.homeMenuCloud = {
+    identity: menuIdentity,
+    async read() {
+      const payload = await menuRequest(menuIdentity());
+      return payload?.fields?.mealPlan ? JSON.parse(payload.fields.mealPlan.stringValue) : null;
+    },
+    async save(plan, baseline) {
+      const identity = menuIdentity();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const remote = await menuRequest(identity);
+        if (!remote) throw new Error('Общее хранилище ещё подключается. Повторите сохранение.');
+        const current = remote.fields?.mealPlan ? JSON.parse(remote.fields.mealPlan.stringValue) : null;
+        if (JSON.stringify(current) !== JSON.stringify(baseline)) {
+          const error = new Error('Меню изменено на другом компьютере.');
+          error.menuConflict = true;
+          error.remote = current;
+          throw error;
+        }
+        try {
+          await menuRequest(identity, `?updateMask.fieldPaths=mealPlan&currentDocument.updateTime=${encodeURIComponent(remote.updateTime)}`, {
+            method: 'PATCH', body: JSON.stringify({ fields: { mealPlan: { stringValue: JSON.stringify(plan) } } })
+          });
+          return;
+        } catch (error) {
+          if (![400, 409, 412].includes(error.httpStatus) || attempt === 2) throw error;
+        }
+      }
+    }
+  };
   renderSettings();
   if (config.session) {
     startSynchronization();
@@ -806,4 +853,6 @@ function cal(target){let el=document.getElementById(target);let names=['Пн','�
 <style>
   .update-card{display:grid;gap:12px}.update-actions{display:flex;justify-content:flex-end}.update-actions button:disabled{cursor:wait;opacity:.7}.update-progress{height:8px;background:#e8ece5;border-radius:99px;overflow:hidden}.update-progress i{display:block;height:100%;border-radius:99px;background:var(--sage-deep);transition:width .25s}
 </style>
+<link rel="stylesheet" href="menu.css">
+<script src="menu.js"></script>
 </body></html>

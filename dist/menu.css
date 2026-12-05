@@ -1,0 +1,24 @@
+#menu .menu-toolbar{position:sticky;top:12px;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 18px;margin-bottom:18px;background:var(--paper)}
+#menuStatus{font-size:14px;color:var(--muted);overflow-wrap:anywhere;display:flex;align-items:center;gap:9px}
+#menuStatus:before{content:'';flex:0 0 9px;width:9px;height:9px;border-radius:50%;background:var(--sage-deep)}
+#menuStatus[data-kind=pending]:before{background:#e5ad50}
+#menuStatus[data-kind=error]:before{background:#bc654c}
+#menuSave{flex-shrink:0;min-height:44px}
+#menuSave:disabled{background:#e5e7e1;color:#788078;cursor:default}
+#menu .menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#menu .menu-day{padding:18px;min-width:0;background:var(--paper);border:1px solid var(--line);transition:background .15s}
+#menu .menu-day.is-changed{background:#f0f4e8;border-color:#dce6d5}
+#menu .menu-day-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+#menu h2{font-size:17px}
+#menu .menu-changed{font-size:11px;color:#846024;background:#fff2cf;border-radius:99px;padding:4px 7px}
+#menu .menu-meal{display:grid;grid-template-columns:65px minmax(0,1fr);align-items:center;gap:9px;margin-top:8px;color:#526258;font-size:13px}
+#menu input{width:100%;min-width:0;min-height:40px;border:1px solid #dedfd6;border-radius:10px;padding:9px 10px;background:var(--paper);color:var(--ink);font-size:14px}
+#menu input::placeholder{color:#8a9289}
+#menu input:focus-visible{outline:2px solid var(--sage-deep);outline-offset:1px}
+#menu .menu-hint{color:var(--muted);font-size:13px;line-height:1.6;margin:18px 4px 0}
+#menu .menu-conflict{padding:18px;margin-bottom:18px;background:#fff7e8;border-color:#eadbbd;font-size:14px;line-height:1.5}
+#menu .menu-conflict[hidden],#menu .menu-changed[hidden]{display:none}
+#menu .menu-conflict li{margin:8px 0;overflow-wrap:anywhere}
+#menu .menu-conflict-actions{display:flex;gap:10px;flex-wrap:wrap}
+@media(min-width:760px) and (max-width:980px){#menu .menu-meal{grid-template-columns:1fr;gap:4px}}
+@media(max-width:759px){#menu .menu-grid{grid-template-columns:1fr}#menu .menu-toolbar{top:0;flex-wrap:wrap;padding:14px}#menuSave{width:100%}#menu input{font-size:16px;min-height:44px}#menu .menu-day{padding:17px}#menu .menu-conflict-actions button{width:100%;min-height:44px}}

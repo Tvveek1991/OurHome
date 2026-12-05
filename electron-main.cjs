@@ -265,53 +265,64 @@ function createWindow() {
   return window;
 }
 
-app.whenReady().then(() => {
-  app.setAppUserModelId('com.nashdom.organizer');
-  configureAutoUpdater();
-  ipcMain.handle('sync:server-info', () => startSyncServer());
-  ipcMain.handle('notifications:show', (_event, payload = {}) => {
-    if (!Notification.isSupported()) return { shown: false, reason: 'unsupported' };
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
-    const title = String(payload.title || 'Наш дом').slice(0, 120);
-    const body = String(payload.body || '').slice(0, 500);
-    if (!body) return { shown: false, reason: 'empty' };
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (app.isReady()) showMainWindow();
+    else app.whenReady().then(showMainWindow);
+  });
 
-    const notification = new Notification({ title, body });
-    notification.on('click', () => {
+  app.whenReady().then(() => {
+    app.setAppUserModelId('com.nashdom.organizer');
+    configureAutoUpdater();
+    ipcMain.handle('sync:server-info', () => startSyncServer());
+    ipcMain.handle('notifications:show', (_event, payload = {}) => {
+      if (!Notification.isSupported()) return { shown: false, reason: 'unsupported' };
+
+      const title = String(payload.title || 'Наш дом').slice(0, 120);
+      const body = String(payload.body || '').slice(0, 500);
+      if (!body) return { shown: false, reason: 'empty' };
+
+      const notification = new Notification({ title, body });
+      notification.on('click', () => {
+        showMainWindow();
+      });
+      notification.show();
+      return { shown: true };
+    });
+    ipcMain.handle('updater:state', () => ({ ...updateState, supported: app.isPackaged }));
+    ipcMain.handle('updater:check', async () => {
+      if (!app.isPackaged) return { ...updateState, supported: false };
+      await autoUpdater.checkForUpdates();
+      return { ...updateState, supported: true };
+    });
+    ipcMain.handle('updater:download', async () => {
+      if (!app.isPackaged) return { ...updateState, supported: false };
+      await autoUpdater.downloadUpdate();
+      return { ...updateState, supported: true };
+    });
+    ipcMain.handle('updater:install', () => {
+      if (app.isPackaged && updateState.status === 'downloaded') {
+        isQuitting = true;
+        autoUpdater.quitAndInstall();
+      }
+    });
+    createWindow();
+    createTray();
+    app.on('activate', () => {
       showMainWindow();
     });
-    notification.show();
-    return { shown: true };
   });
-  ipcMain.handle('updater:state', () => ({ ...updateState, supported: app.isPackaged }));
-  ipcMain.handle('updater:check', async () => {
-    if (!app.isPackaged) return { ...updateState, supported: false };
-    await autoUpdater.checkForUpdates();
-    return { ...updateState, supported: true };
-  });
-  ipcMain.handle('updater:download', async () => {
-    if (!app.isPackaged) return { ...updateState, supported: false };
-    await autoUpdater.downloadUpdate();
-    return { ...updateState, supported: true };
-  });
-  ipcMain.handle('updater:install', () => {
-    if (app.isPackaged && updateState.status === 'downloaded') {
-      isQuitting = true;
-      autoUpdater.quitAndInstall();
-    }
-  });
-  createWindow();
-  createTray();
-  app.on('activate', () => {
-    showMainWindow();
-  });
-});
 
-app.on('window-all-closed', () => {
-  if (isQuitting) app.quit();
-});
+  app.on('window-all-closed', () => {
+    if (isQuitting) app.quit();
+  });
 
-app.on('before-quit', () => {
-  isQuitting = true;
-  syncServer?.close();
-});
+  app.on('before-quit', () => {
+    isQuitting = true;
+    syncServer?.close();
+  });
+}
